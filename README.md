@@ -19,7 +19,7 @@ WordPress plugin that tracks bot traffic without human visitor or ad-blocker tra
 - Clean uninstall via `uninstall.php`
 
 ## Installation
-1. Download the release ZIP or clone the repository into `wp-content/plugins/bots-traffic-statistics/`.
+1. Download `bots-traffic-statistics-1.0.3.zip` from the [Releases](https://github.com/markovobren/bots-traffic-statistics/releases) page and upload it in WordPress Admin -> Plugins -> Add New -> Upload Plugin.
 2. Activate **Bots Traffic Statistics** in WordPress Admin -> Plugins.
 3. Review the widget on Dashboard (`wp-admin/index.php`).
 

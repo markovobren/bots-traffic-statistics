@@ -3,7 +3,7 @@
  * Plugin Name:       Bots Traffic Statistics
  * Plugin URI:        https://github.com/markovobren/bots-traffic-statistics
  * Description:       Tracks search engine bots, AI crawlers, and other bots in WordPress with daily (midnight-to-midnight) and cumulative reports.
- * Version:           1.0.3
+ * Version:           1.0.4
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Obren Markov
@@ -515,10 +515,11 @@ final class Bots_Traffic_Statistics {
             );
             if (isset($map[$notice])) {
                 printf(
-                    '<div class="notice %s inline"><p>%s</p></div>',
+                    '<div id="bts-admin-notice" class="notice %s inline is-dismissible"><p>%s</p><button type="button" class="notice-dismiss" aria-label="Dismiss this notice"><span class="screen-reader-text">Dismiss this notice.</span></button></div>',
                     esc_attr($map[$notice][0]),
                     esc_html($map[$notice][1])
                 );
+                echo '<script>(function(){if(window.history&&window.history.replaceState){var u=new URL(window.location.href);u.searchParams.delete("bts_notice");window.history.replaceState({},document.title,u.toString());}var el=document.getElementById("bts-admin-notice");if(el){var btn=el.querySelector(".notice-dismiss");if(btn){btn.addEventListener("click",function(){el.remove();});}}})();</script>';
             }
         }
 

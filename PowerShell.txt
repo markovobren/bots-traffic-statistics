@@ -1,7 +1,0 @@
-cd e:\Downloads\bots-traffic-statistics
-git init
-git branch -M main
-git add .
-git commit -m "Release v1.0.3: bot-only tracking, daily/cumulative reports, custom recipient"
-git remote add origin https://github.com/markovobren/bots-traffic-statistics.git
-git push -u origin main

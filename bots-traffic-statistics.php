@@ -3,7 +3,7 @@
  * Plugin Name:       Bots Traffic Statistics
  * Plugin URI:        https://github.com/markovobren/bots-traffic-statistics
  * Description:       Tracks search engine bots, AI crawlers, and other bots in WordPress with daily (midnight-to-midnight) and cumulative reports.
- * Version:           1.0.2
+ * Version:           1.0.3
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Obren Markov
@@ -505,6 +505,7 @@ final class Bots_Traffic_Statistics {
         if (isset($_GET['bts_notice'])) {
             $notice = sanitize_key(wp_unslash($_GET['bts_notice']));
             $map = array(
+                'refreshed'       => array('notice-info', 'Statistics refreshed.'),
                 'sent'            => array('notice-success', 'Report email sent.'),
                 'failed'          => array('notice-error', 'Could not send report email.'),
                 'saved'           => array('notice-success', 'Email settings saved.'),
@@ -542,10 +543,13 @@ final class Bots_Traffic_Statistics {
             $total
         );
 
-        echo '<hr><h4>Email Reports & Reset</h4>';
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
         wp_nonce_field('bts_settings_action');
         echo '<input type="hidden" name="action" value="bts_settings">';
+
+        echo '<p><button type="submit" class="button" name="task" value="refresh">Refresh stats</button></p>';
+
+        echo '<hr><h4>Email Reports & Reset</h4>';
 
         echo '<p><label>';
         echo '<input type="checkbox" name="auto_email" value="1" ' . checked($auto_email, true, false) . '> ';
@@ -616,7 +620,11 @@ final class Bots_Traffic_Statistics {
         $redirect = admin_url('index.php');
         $notice   = 'saved';
 
-        if ($task === 'save') {
+        if ($task === 'refresh') {
+            self::maybe_rollover_day();
+            self::ensure_schedule();
+            $notice = 'refreshed';
+        } elseif ($task === 'save') {
             $enabled  = isset($_POST['auto_email']) ? 1 : 0;
             $raw_time = isset($_POST['email_time']) ? sanitize_text_field(wp_unslash($_POST['email_time'])) : '00:00';
             if (!preg_match('/^([01]\d|2[0-3]):([0-5]\d)$/', $raw_time)) {

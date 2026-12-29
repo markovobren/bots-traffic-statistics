@@ -3,7 +3,7 @@
  * Plugin Name:       Bots Traffic Statistics
  * Plugin URI:        https://github.com/markovobren/bots-traffic-statistics
  * Description:       Tracks search engine bots, AI crawlers, and other bots in WordPress with daily (midnight-to-midnight) and cumulative reports.
- * Version:           1.0.4
+ * Version:           1.0.5
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Obren Markov
@@ -186,6 +186,15 @@ final class Bots_Traffic_Statistics {
         }
     }
 
+    private static function matches_any_token($ua, array $tokens) {
+        foreach ($tokens as $token) {
+            if (strpos($ua, $token) !== false) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static function classify_bot() {
         $ua = strtolower(
             isset($_SERVER['HTTP_USER_AGENT'])
@@ -197,7 +206,6 @@ final class Bots_Traffic_Statistics {
             return 'other';
         }
 
-        // 1) AI bots
         $ai_tokens = array(
             'gptbot',
             'chatgpt-user',
@@ -235,13 +243,10 @@ final class Bots_Traffic_Statistics {
             'manus',
         );
 
-        foreach ($ai_tokens as $token) {
-            if (strpos($ua, $token) !== false) {
-                return 'ai';
-            }
+        if (self::matches_any_token($ua, $ai_tokens)) {
+            return 'ai';
         }
 
-        // 2) Search engine bots
         $search_tokens = array(
             'googlebot',
             'storebot-google',
@@ -260,17 +265,11 @@ final class Bots_Traffic_Statistics {
             'mojeekbot',
         );
 
-        foreach ($search_tokens as $token) {
-            if (strpos($ua, $token) !== false) {
-                return 'search';
-            }
+        if (self::matches_any_token($ua, $search_tokens)) {
+            return 'search';
         }
 
-        // 3) Other bots / scrapers / automated HTTP clients
-        $other_tokens = array(
-            'bot',
-            'crawl',
-            'spider',
+        $other_exact_tokens = array(
             'mediapartners',
             'lighthouse',
             'facebookexternalhit',
@@ -299,13 +298,41 @@ final class Bots_Traffic_Statistics {
             'httpclient',
         );
 
-        foreach ($other_tokens as $token) {
-            if (strpos($ua, $token) !== false) {
-                return 'other';
-            }
+        if (self::matches_any_token($ua, $other_exact_tokens)) {
+            return 'other';
+        }
+
+        if (preg_match('/(?:^|[^a-z0-9])(bot|bots|crawl|crawler|crawling|spider|spiders)(?:[^a-z0-9]|$)/', $ua)) {
+            return 'other';
         }
 
         return null;
+    }
+
+    private static function client_ip() {
+        $candidates = array();
+
+        if (!empty($_SERVER['HTTP_CF_CONNECTING_IP'])) {
+            $candidates[] = wp_unslash($_SERVER['HTTP_CF_CONNECTING_IP']);
+        }
+
+        if (!empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
+            $parts        = explode(',', (string) wp_unslash($_SERVER['HTTP_X_FORWARDED_FOR']));
+            $candidates[] = trim($parts[0]);
+        }
+
+        if (!empty($_SERVER['REMOTE_ADDR'])) {
+            $candidates[] = wp_unslash($_SERVER['REMOTE_ADDR']);
+        }
+
+        foreach ($candidates as $raw_ip) {
+            $ip = sanitize_text_field($raw_ip);
+            if (filter_var($ip, FILTER_VALIDATE_IP) !== false) {
+                return $ip;
+            }
+        }
+
+        return '';
     }
 
     public static function track_bot_pageview() {
@@ -338,9 +365,7 @@ final class Bots_Traffic_Statistics {
             ? wp_unslash($_SERVER['HTTP_USER_AGENT'])
             : '';
 
-        $remote_addr = isset($_SERVER['REMOTE_ADDR'])
-            ? sanitize_text_field(wp_unslash($_SERVER['REMOTE_ADDR']))
-            : '';
+        $remote_addr = self::client_ip();
 
         $session_key    = 'bts_sess_' . hash('sha256', $category . '|' . $remote_addr . '|' . $ua);
         $is_new_session = (get_transient($session_key) === false);
@@ -467,6 +492,13 @@ final class Bots_Traffic_Statistics {
         if (!(bool) get_option(self::OPTION_AUTO_EMAIL, 1)) {
             return;
         }
+
+        $today    = self::server_date_key();
+        $last_day = (string) get_option(self::OPTION_LAST_SENT_DAY, '');
+        if ($last_day === $today) {
+            return;
+        }
+
         self::send_report_email('auto');
     }
 
@@ -490,6 +522,9 @@ final class Bots_Traffic_Statistics {
         self::maybe_rollover_day();
 
         $start_date   = get_option(self::OPTION_START_DATE) ?: 'Not recorded';
+        $last_sent    = (string) get_option(self::OPTION_LAST_SENT_DAY, '') ?: 'Never';
+        $next_cron    = wp_next_scheduled(self::CRON_HOOK);
+        $next_label   = $next_cron ? wp_date('Y-m-d H:i T', $next_cron, self::server_timezone()) : 'Disabled';
         $auto_email   = (bool) get_option(self::OPTION_AUTO_EMAIL, 1);
         $email_time   = (string) get_option(self::OPTION_EMAIL_TIME, '00:00');
         $admin_email  = (string) get_option('admin_email');
@@ -525,20 +560,18 @@ final class Bots_Traffic_Statistics {
 
         echo '<p><strong>Tracking started:</strong> ' . esc_html($start_date) . '</p>';
         echo '<p><strong>Server timezone:</strong> ' . esc_html(self::server_timezone()->getName()) . '</p>';
+        echo '<p><strong>Last report sent:</strong> ' . esc_html($last_sent) . ' &middot; <strong>Next scheduled:</strong> ' . esc_html($next_label) . '</p>';
 
-        // 1) Od ponoći do sad
         self::render_stats_table(
-            'Midnight to now (' . esc_html($current['date']) . ', server time)',
+            'Midnight to now (' . $current['date'] . ', server time)',
             $current['counts']
         );
 
-        // 2) Prethodni dan
         self::render_stats_table(
-            'Previous day (' . esc_html($last_day['date']) . ', midnight to midnight)',
+            'Previous day (' . $last_day['date'] . ', midnight to midnight)',
             $last_day['counts']
         );
 
-        // 3) Ukupna evidencija
         self::render_stats_table(
             'Cumulative records (since start)',
             $total
@@ -581,7 +614,7 @@ final class Bots_Traffic_Statistics {
     }
 
     private static function render_stats_table($title, $counts) {
-        echo '<h4>' . $title . '</h4>';
+        echo '<h4>' . esc_html($title) . '</h4>';
         echo '<table class="widefat striped" style="margin-bottom:12px;">';
         echo '<thead><tr><th>Bot category</th><th>Sessions</th><th>Pageviews</th></tr></thead><tbody>';
 
